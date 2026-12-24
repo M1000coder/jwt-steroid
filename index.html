@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JWT Steroid</title><meta name="description" content="Decode JWTs locally, check expiry and claims, verify HS256 — secrets never leave your device.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1220;color:#eef0ff;line-height:1.5}
+header{padding:28px 20px;background:linear-gradient(135deg,#b45309,#dc2626);color:#fff}header img{width:64px;height:64px}h1{margin:6px 0;font-size:2rem}
+main{max-width:980px;margin:auto;padding:20px;display:grid;gap:16px}.card{background:#1a1e33;border:1px solid #2c3157;border-radius:14px;padding:16px}
+label{display:block;font-weight:600;margin:10px 0 4px}input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #444a7a;background:#11142a;color:#fff;font:inherit}
+textarea{min-height:110px;font-family:ui-monospace,monospace}button{background:#b45309;color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer;font-weight:700;margin:6px 6px 0 0}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b0e1d;padding:12px;border-radius:8px;overflow:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.add{background:#123d24}.del{background:#4a1620}.warn{color:#ffd166}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #333;padding:6px;text-align:left}
+</style></head><body>
+<header><img src="assets/logo.svg" alt="JWT Steroid logo"><h1>JWT Steroid</h1><p>Decode JWTs locally, check expiry and claims, verify HS256 — secrets never leave your device.</p><img src="assets/hero.svg" alt="" style="width:100%;max-width:720px;height:auto;border-radius:12px"></header>
+<main><section class="card"><p class="warn"><strong>Privacy:</strong> decoding and verification happen only in this browser. Never paste production secrets into any website you do not control — this page makes no network calls, and the secret field is not saved.</p>
+<label for="token">JWT</label><textarea id="token" data-save>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c</textarea>
+<label for="secret">HS256 secret (local only, not saved)</label><input id="secret" type="password" autocomplete="off" placeholder="your-256-bit-secret (sample)">
+<button id="verifyBtn" type="button">Verify HS256 signature</button>
+<pre id="out" aria-live="polite"></pre><pre id="verifyOut" aria-live="polite"></pre></section>
+<section class="card" aria-label="Save import export"><h2>Save / Import / Export</h2>
+<p>Your work is saved locally in this browser only. Nothing is sent anywhere.</p>
+<button id="exportBtn" type="button">Export JSON</button>
+<label for="importFile">Import JSON</label><input id="importFile" type="file" accept=".json,application/json">
+<button id="sampleBtn" type="button">Load sample</button><button id="clearBtn" type="button">Clear saved</button>
+<p id="status" aria-live="polite"></p></section>
+</main>
+<script>
+// LOGIC START
+
+function b64urlDecode(s){ s=s.replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="="; if(typeof Buffer!=="undefined") return Buffer.from(s,"base64").toString("utf8"); return decodeURIComponent(escape(atob(s))); }
+function b64urlBytes(s){ s=s.replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="="; if(typeof Buffer!=="undefined") return new Uint8Array(Buffer.from(s,"base64")); var bin=atob(s),arr=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i); return arr; }
+function decodeJwt(token){ var parts=token.trim().split("."); if(parts.length!==3) throw new Error("JWT needs 3 parts separated by dots");
+ return {header:JSON.parse(b64urlDecode(parts[0])),payload:JSON.parse(b64urlDecode(parts[1])),signature:parts[2],signingInput:parts[0]+"."+parts[1]}; }
+function expiryStatus(payload,nowSec){ var now=nowSec||Math.floor(Date.now()/1000); if(!payload.exp) return {status:"no-expiry",secondsLeft:null};
+ var left=payload.exp-now; return {status:left>0?"valid":"expired",secondsLeft:left,expiresAt:new Date(payload.exp*1000).toISOString()}; }
+function claimWarnings(header,payload){ var w=[]; if(header.alg==="none") w.push("alg=none: unsigned token, never trust it."); if(!payload.exp) w.push("No exp claim: token may never expire."); if(payload.exp&&payload.iat&&payload.exp-payload.iat>86400*30) w.push("Lifetime over 30 days: consider shorter expiry."); if(!payload.iss) w.push("No iss (issuer) claim."); if(!payload.aud) w.push("No aud (audience) claim."); return w; }
+async function verifyHS256(token,secret){ var d=decodeJwt(token); if(d.header.alg!=="HS256") throw new Error("Only HS256 verification is supported here");
+ var enc=new TextEncoder(); var key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ return crypto.subtle.verify("HMAC",key,b64urlBytes(d.signature),enc.encode(d.signingInput)); }
+
+if(typeof module!=="undefined") module.exports={decodeJwt,expiryStatus,claimWarnings,verifyHS256,b64urlDecode};
+// LOGIC END
+</script>
+<script>
+const $=id=>document.getElementById(id); const KEY="jwt-steroid-v1";
+function fields(){return [...document.querySelectorAll("[data-save]")];}
+function save(){const o={};fields().forEach(e=>o[e.id]=e.type==="checkbox"?e.checked:e.value);localStorage.setItem(KEY,JSON.stringify(o));}
+function load(o){fields().forEach(e=>{if(o&&e.id in o){if(e.type==="checkbox")e.checked=o[e.id];else e.value=o[e.id];}}); if(window.run)run();}
+try{load(JSON.parse(localStorage.getItem(KEY)||"null"));}catch(e){}
+document.addEventListener("input",()=>{save(); if(window.run)run();});
+$("exportBtn").onclick=()=>{const o={};fields().forEach(e=>o[e.id]=e.type==="checkbox"?e.checked:e.value);const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:"application/json"}));a.download="jwt-steroid.json";a.click();};
+$("importFile").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{load(JSON.parse(t));save();$("status").textContent="Imported.";}).catch(()=>$("status").textContent="Import failed: invalid JSON.");};
+$("clearBtn").onclick=()=>{localStorage.removeItem(KEY);$("status").textContent="Saved data cleared.";};
+window.run=()=>{try{const d=decodeJwt($("token").value.trim());const e=expiryStatus(d.payload);const w=claimWarnings(d.header,d.payload);
+$("out").textContent="Header:\n"+JSON.stringify(d.header,null,2)+"\n\nPayload:\n"+JSON.stringify(d.payload,null,2)+"\n\nExpiry: "+e.status+(e.expiresAt?" ("+e.expiresAt+")":"")+(w.length?"\n\nWarnings:\n- "+w.join("\n- "):"\n\nNo claim warnings.");
+}catch(err){$("out").textContent="Error: "+err.message;}};
+$("verifyBtn").onclick=async()=>{try{const okv=await verifyHS256($("token").value.trim(),$("secret").value);
+$("verifyOut").textContent=okv?"Signature VALID for this secret.":"Signature INVALID for this secret.";}catch(e){$("verifyOut").textContent="Error: "+e.message;}};
+$("sampleBtn").onclick=()=>{load({token:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"});$("secret").value="your-256-bit-secret";save();};
+if(window.run)run();
+</script></body></html>
