@@ -1,5 +1,10 @@
 # JWT Steroid
 
+**Check whether that token is expired — without pasting its secret into a website.**
+
+> Proof: local decoding, expiry/claim warnings and HS256 verification with WebCrypto; the secret is never saved.
+> **Try it: open `index.html`, paste a test token, read the verdict.**
+
 ## Problem
 Decode JWTs locally, check expiry and claims, verify HS256 — secrets never leave your device. Developers often paste sensitive input into online tools or juggle cheat sheets.
 
